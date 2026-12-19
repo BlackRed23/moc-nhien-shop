@@ -1,0 +1,18 @@
+import { NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
+
+export async function GET() {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ user: null });
+  }
+  return NextResponse.json({
+    user: {
+      username: session.username,
+      fullname: session.fullname,
+      email: session.email,
+      photo: session.photo,
+      roles: session.roles,
+    },
+  });
+}
