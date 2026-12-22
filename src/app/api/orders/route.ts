@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
-import { getDb, getSecurityConfig, queryAll, queryOne, saveDb } from "@/lib/db";
+import { getDb, queryAll, queryOne, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { sanitizePlainText, verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
 export async function GET() {
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Vui lòng đăng nhập" }, { status: 401 });
@@ -21,17 +20,16 @@ export async function GET() {
     [session.username]
   );
 
-  return withSecurityHeaders(NextResponse.json({ orders, idorMode: config.idor }), config);
+  return withSecurityHeaders(NextResponse.json({ orders }));
 }
 
 export async function POST(req: NextRequest) {
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Vui lòng đăng nhập để đặt hàng" }, { status: 401 });
   }
 
-  const csrf = verifyCsrf(req, session, config);
+  const csrf = verifyCsrf(req, session);
   if (!csrf.ok) {
     return NextResponse.json({ error: csrf.reason }, { status: 403 });
   }
@@ -52,7 +50,15 @@ export async function POST(req: NextRequest) {
     let totalAmount = 0;
     const verifiedItems: Array<{ productId: number; price: number; quantity: number }> = [];
 
-    // Business Logic Security: NEVER trust client prices. Always fetch price & stock from DB.
+    /*
+     * [5.5 - LỖ HỔNG LOGIC NGHIỆP VỤ (SỬA GIÁ TỪ CLIENT / PRICE TAMPERING)]
+     * - Lỗ hổng nếu thiết kế sai: Tin tưởng đơn giá (price) hoặc tổng tiền (totalAmount) do trình duyệt gửi lên.
+     *
+     * [GIẢI PHÁP VÁ LỖI]
+     * - Client chỉ gửi { productId, quantity }.
+     * - Server luôn kiểm tra số lượng hợp lệ (> 0), tự truy vấn đơn giá gốc (price) và tồn kho (stock)
+     *   trực tiếp từ bảng products trong SQLite để tính totalAmount.
+     */
     for (const item of body.items) {
       const qty = Math.floor(Number(item.quantity));
       if (!Number.isFinite(qty) || qty <= 0) {
@@ -75,8 +81,8 @@ export async function POST(req: NextRequest) {
 
     const orderCode = "ORD-" + crypto.randomUUID().slice(0, 8).toUpperCase();
     const rawRecipient = (body.recipientName ?? session.fullname ?? "").trim();
-    const safeRecipient = config.xss === "secure" ? sanitizePlainText(rawRecipient) : rawRecipient;
-    const safeAddress = config.xss === "secure" ? sanitizePlainText(body.address.trim()) : body.address.trim();
+    const safeRecipient = sanitizePlainText(rawRecipient);
+    const safeAddress = sanitizePlainText(body.address.trim());
     const safePhone = body.phone.trim();
 
     db.run(
@@ -98,8 +104,7 @@ export async function POST(req: NextRequest) {
 
     await saveDb();
     return withSecurityHeaders(
-      NextResponse.json({ ok: true, orderId, orderCode, totalAmount }, { status: 201 }),
-      config
+      NextResponse.json({ ok: true, orderId, orderCode, totalAmount }, { status: 201 })
     );
   } catch {
     return NextResponse.json({ error: "Đặt hàng thất bại" }, { status: 500 });

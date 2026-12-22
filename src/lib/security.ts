@@ -1,18 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecurityConfig } from "./db";
 import { UserSession } from "./auth";
 
 export function verifyCsrf(
   req: NextRequest,
   session: UserSession,
-  config: SecurityConfig,
   bodyToken?: string
 ): { ok: boolean; reason?: string } {
-  if (config.csrf === "vulnerable") {
-    return { ok: true };
-  }
+  // =========================================================================
+  // [5.3 - CODE ĐANG CÓ LỖ HỔNG CSRF (CHƯA VÁ — ĐỂ DEMO)]
+  // Bỏ qua kiểm tra Origin và X-CSRF-Token.
+  // Khi muốn VÁ LỖI: xóa/comment dòng `return { ok: true };` dưới đây và mở khối [CODE VÁ LỖI]:
+  // =========================================================================
+  void req;
+  void session;
+  void bodyToken;
+  // return { ok: true };
 
-  // 1. Check Origin header if present
+  // =========================================================================
+  // [5.3 - CODE VÁ LỖI CSRF (KIỂM TRA ORIGIN + ANTI-CSRF TOKEN)]
+  // =========================================================================
+  
   const origin = req.headers.get("origin");
   const host = req.headers.get("host");
   if (origin && host) {
@@ -26,7 +33,6 @@ export function verifyCsrf(
     }
   }
 
-  // 2. Check Anti-CSRF Token from header or form body
   const headerToken = req.headers.get("x-csrf-token");
   const token = headerToken || bodyToken;
   if (!token || token !== session.csrfToken) {
@@ -34,6 +40,7 @@ export function verifyCsrf(
   }
 
   return { ok: true };
+  
 }
 
 export function sanitizePlainText(input: string): string {
@@ -44,17 +51,21 @@ export function sanitizePlainText(input: string): string {
     .replace(/[<>]/g, (ch) => (ch === "<" ? "&lt;" : "&gt;"));
 }
 
-export function withSecurityHeaders(res: NextResponse, config: SecurityConfig): NextResponse {
+export function withSecurityHeaders(res: NextResponse): NextResponse {
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("X-Frame-Options", "DENY");
   res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
 
-  if (config.xss === "secure") {
-    res.headers.set(
-      "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'self';"
-    );
-  }
+  // =========================================================================
+  // [5.2 - CODE VÁ LỖI STORED XSS: BẬT CONTENT-SECURITY-POLICY (CSP)]
+  // Bỏ comment khối dưới đây để bật CSP:
+  // =========================================================================
+  /*
+  res.headers.set(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'self';"
+  );
+  */
 
   return res;
 }

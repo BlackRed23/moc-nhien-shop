@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, getSecurityConfig, queryAll, queryOne, saveDb } from "@/lib/db";
+import { getDb, queryAll, queryOne, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
@@ -8,7 +8,6 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const config = await getSecurityConfig();
   const db = await getDb();
 
   const product = queryOne(
@@ -34,7 +33,7 @@ export async function GET(
     [product.id]
   );
 
-  return withSecurityHeaders(NextResponse.json({ product, reviews }), config);
+  return withSecurityHeaders(NextResponse.json({ product, reviews }));
 }
 
 export async function DELETE(
@@ -42,13 +41,12 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session || (!session.roles.includes("ADMIN") && !session.roles.includes("STAFF"))) {
     return NextResponse.json({ error: "Không có quyền xóa" }, { status: 403 });
   }
 
-  const csrf = verifyCsrf(req, session, config);
+  const csrf = verifyCsrf(req, session);
   if (!csrf.ok) {
     return NextResponse.json({ error: csrf.reason }, { status: 403 });
   }
@@ -56,5 +54,5 @@ export async function DELETE(
   const db = await getDb();
   db.run("UPDATE products SET available = 0 WHERE id = ?", [Number(id)]);
   await saveDb();
-  return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+  return withSecurityHeaders(NextResponse.json({ ok: true }));
 }

@@ -10,13 +10,6 @@ const DB_PATH = path.join(DATA_DIR, "plantshop.db");
 let dbInstance: Database | null = null;
 let initPromise: Promise<Database> | null = null;
 
-export interface SecurityConfig {
-  sqli: "vulnerable" | "secure";
-  xss: "vulnerable" | "secure";
-  csrf: "vulnerable" | "secure";
-  idor: "vulnerable" | "secure";
-}
-
 function persistDb(db: Database) {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -113,11 +106,6 @@ function seedDatabase(db: Database) {
       expires_at TEXT NOT NULL,
       FOREIGN KEY (username) REFERENCES accounts(username)
     );
-
-    CREATE TABLE IF NOT EXISTS security_config (
-      key TEXT PRIMARY KEY,
-      mode TEXT NOT NULL
-    );
   `;
 
   db.run(schema);
@@ -127,7 +115,7 @@ function seedDatabase(db: Database) {
   if (accountCount > 0) {
     // Migrate legacy .svg product images and descriptions to realistic .jpg photos
     const upgrades: Array<[string, string, string]> = [
-      ["/images/plants/monstera.svg", "/images/plants/monstera.jpg", "Cây nội thất biểu tượng với tán lá xẻ thùy nghệ thuật, xanh mướt và khỏe mạnh. Chiều cao 65–80cm kèm chậu gốm sứ kem cao cấp, giúp thanh lọc không khí và tạo điểm nhấn sang trọng cho phòng khách. Tưới 1–2 lần/tuần khi đất mặt se khô."],
+      ["/images/plants/monstera.jpg", "/images/plants/monstera.jpg", "Cây nội thất biểu tượng với tán lá xẻ thùy nghệ thuật, xanh mướt và khỏe mạnh. Chiều cao 65–80cm kèm chậu gốm sứ kem cao cấp, giúp thanh lọc không khí và tạo điểm nhấn sang trọng cho phòng khách. Tưới 1–2 lần/tuần khi đất mặt se khô."],
       ["/images/plants/fiddle-leaf.svg", "/images/plants/fiddle-leaf.jpg", "Dáng cây vươn thẳng thanh lịch cùng tán lá to bản xanh bóng, cao 90–110cm kèm chậu đất nung mộc. Rất được ưa chuộng trong không gian kiến trúc tối giản, phòng khách hoặc studio. Tưới 1 lần/tuần, lau lá định kỳ."],
       ["/images/plants/snake-plant.svg", "/images/plants/snake-plant.jpg", "Loài cây lọc khí hàng đầu ban đêm (nhả O2, hấp thụ formaldehyde), cực kỳ bền bỉ. Cao 35–45cm kèm chậu gốm than chì, phù hợp bàn làm việc, phòng ngủ hoặc người mới bắt đầu. Tưới 10–14 ngày/lần."],
       ["/images/plants/calathea.svg", "/images/plants/calathea.jpg", "Lá tròn bản lớn với vân sọc bạc tinh tế, khép nhẹ lá vào ban đêm. Cao 40–50cm kèm chậu gốm men be ấm áp, mang lại vẻ mềm mại và thư thái cho góc đọc sách. Giữ ẩm nhẹ cho đất, tưới 2 lần/tuần."],
@@ -307,15 +295,6 @@ function seedDatabase(db: Database) {
      (3, 'user2', 5, 'Đặt trên bàn làm việc nhìn cực kỳ gọn gàng và dễ chịu.')`
   );
 
-  // Default security_config: start in vulnerable mode so demo works immediately, or toggleable in /lab
-  db.run(
-    `INSERT INTO security_config (key, mode) VALUES
-     ('sqli', 'vulnerable'),
-     ('xss', 'vulnerable'),
-     ('csrf', 'vulnerable'),
-     ('idor', 'vulnerable')`
-  );
-
   persistDb(db);
 }
 
@@ -373,27 +352,4 @@ export function queryOne<T = Record<string, SqlValue>>(
 ): T | null {
   const rows = queryAll<T>(db, sql, params);
   return rows[0] ?? null;
-}
-
-export async function getSecurityConfig(): Promise<SecurityConfig> {
-  const db = await getDb();
-  const rows = queryAll<{ key: string; mode: string }>(db, "SELECT key, mode FROM security_config");
-  const cfg: SecurityConfig = {
-    sqli: "vulnerable",
-    xss: "vulnerable",
-    csrf: "vulnerable",
-    idor: "vulnerable",
-  };
-  for (const r of rows) {
-    if (r.key in cfg && (r.mode === "vulnerable" || r.mode === "secure")) {
-      cfg[r.key as keyof SecurityConfig] = r.mode;
-    }
-  }
-  return cfg;
-}
-
-export async function updateSecurityConfig(key: keyof SecurityConfig, mode: "vulnerable" | "secure") {
-  const db = await getDb();
-  db.run("INSERT OR REPLACE INTO security_config (key, mode) VALUES (?, ?)", [key, mode]);
-  persistDb(db);
 }

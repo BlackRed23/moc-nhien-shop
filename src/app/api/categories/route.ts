@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, getSecurityConfig, queryAll, saveDb } from "@/lib/db";
+import { getDb, queryAll, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { sanitizePlainText, verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
@@ -10,13 +10,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session || (!session.roles.includes("ADMIN") && !session.roles.includes("STAFF"))) {
     return NextResponse.json({ error: "Không có quyền" }, { status: 403 });
   }
 
-  const csrf = verifyCsrf(req, session, config);
+  const csrf = verifyCsrf(req, session);
   if (!csrf.ok) {
     return NextResponse.json({ error: csrf.reason }, { status: 403 });
   }
@@ -27,7 +26,7 @@ export async function POST(req: NextRequest) {
   }
 
   const db = await getDb();
-  const safeName = config.xss === "secure" ? sanitizePlainText(body.name.trim()) : body.name.trim();
+  const safeName = sanitizePlainText(body.name.trim());
   const slug = safeName
     .toLowerCase()
     .normalize("NFD")
@@ -42,5 +41,5 @@ export async function POST(req: NextRequest) {
   ]);
   await saveDb();
 
-  return withSecurityHeaders(NextResponse.json({ ok: true }, { status: 201 }), config);
+  return withSecurityHeaders(NextResponse.json({ ok: true }, { status: 201 }));
 }

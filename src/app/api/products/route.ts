@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
-import { getDb, getSecurityConfig, queryAll, saveDb } from "@/lib/db";
+import { getDb, queryAll, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { sanitizePlainText, verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
-  const config = await getSecurityConfig();
   const db = await getDb();
 
   const q = req.nextUrl.searchParams.get("q") ?? "";
@@ -13,9 +12,11 @@ export async function GET(req: NextRequest) {
   const care = req.nextUrl.searchParams.get("care") ?? "";
 
   try {
-    if (config.sqli === "vulnerable" && q.trim() !== "") {
-      // INTENTIONALLY VULNERABLE: Direct SQL string interpolation for SQLi demo
-      // Matches 9 columns so UNION SELECT 1, username, password_hash, email, 0, 1, '1', '', '' FROM accounts -- works!
+    // =========================================================================
+    // [5.1 - CODE ĐANG CÓ LỖ HỔNG SQL INJECTION Ở TÌM KIẾM (CHƯA VÁ — ĐỂ DEMO)]
+    // Khi muốn VÁ LỖI: comment khối if (q.trim() !== "") này lại.
+    // =========================================================================
+    if (q.trim() !== "") {
       const unsafeSql = `
         SELECT p.id, p.name, p.description, p.image, p.price, p.stock, p.category_id, p.care_level, p.light_requirement
         FROM products p
@@ -39,10 +40,13 @@ export async function GET(req: NextRequest) {
               light_requirement: row[8],
             }))
           : [];
-      return withSecurityHeaders(NextResponse.json({ products, mode: "vulnerable" }), config);
+      return withSecurityHeaders(NextResponse.json({ products }));
     }
 
-    // SECURE MODE: Parameterized Query
+    // =========================================================================
+    // [5.1 - CODE VÁ LỖI SQL INJECTION (PREPARED STATEMENTS)]
+    // Khi comment khối if (q.trim() !== "") ở trên, mọi truy vấn tìm kiếm sẽ chạy qua khối an toàn này:
+    // =========================================================================
     let sql = `
       SELECT p.id, p.public_id, p.name, p.description, p.image, p.price, p.stock,
              p.available, p.category_id, c.name as category_name, p.care_level, p.light_requirement
@@ -67,28 +71,22 @@ export async function GET(req: NextRequest) {
     sql += " ORDER BY p.id DESC";
 
     const products = queryAll(db, sql, params);
-    return withSecurityHeaders(NextResponse.json({ products, mode: "secure" }), config);
-  } catch (err) {
+    return withSecurityHeaders(NextResponse.json({ products }));
+  } catch {
     return NextResponse.json(
-      {
-        error:
-          config.sqli === "vulnerable"
-            ? `SQL Error: ${(err as Error).message}`
-            : "Không thể tải danh sách sản phẩm",
-      },
+      { error: "Có lỗi xảy ra, không thể tải danh sách sản phẩm" },
       { status: 500 }
     );
   }
 }
 
 export async function POST(req: NextRequest) {
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session || (!session.roles.includes("ADMIN") && !session.roles.includes("STAFF"))) {
     return NextResponse.json({ error: "Không có quyền thực hiện" }, { status: 403 });
   }
 
-  const csrf = verifyCsrf(req, session, config);
+  const csrf = verifyCsrf(req, session);
   if (!csrf.ok) {
     return NextResponse.json({ error: csrf.reason }, { status: 403 });
   }
@@ -110,11 +108,8 @@ export async function POST(req: NextRequest) {
     }
 
     const db = await getDb();
-    const safeName = config.xss === "secure" ? sanitizePlainText(body.name.trim()) : body.name.trim();
-    const safeDesc =
-      config.xss === "secure"
-        ? sanitizePlainText((body.description ?? "").trim())
-        : (body.description ?? "").trim();
+    const safeName = sanitizePlainText(body.name.trim());
+    const safeDesc = sanitizePlainText((body.description ?? "").trim());
 
     db.run(
       `INSERT INTO products (public_id, name, image, price, stock, available, category_id, description, care_level, light_requirement)
@@ -122,7 +117,7 @@ export async function POST(req: NextRequest) {
       [
         crypto.randomUUID(),
         safeName,
-        body.image || "/images/plants/monstera.svg",
+        body.image || "/images/plants/monstera.jpg",
         Math.max(0, Math.round(Number(body.price))),
         Math.max(0, Math.round(Number(body.stock ?? 10))),
         body.category_id,
@@ -133,7 +128,7 @@ export async function POST(req: NextRequest) {
     );
     await saveDb();
 
-    return withSecurityHeaders(NextResponse.json({ ok: true }, { status: 201 }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }, { status: 201 }));
   } catch {
     return NextResponse.json({ error: "Lỗi tạo sản phẩm" }, { status: 500 });
   }

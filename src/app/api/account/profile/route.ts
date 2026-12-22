@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, getSecurityConfig, saveDb } from "@/lib/db";
+import { getDb, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { sanitizePlainText, verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
@@ -19,7 +19,6 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Vui lòng đăng nhập" }, { status: 401 });
@@ -43,7 +42,7 @@ export async function POST(req: NextRequest) {
     bodyCsrf = String(formData.get("_csrf") ?? "");
   }
 
-  const csrf = verifyCsrf(req, session, config, bodyCsrf);
+  const csrf = verifyCsrf(req, session, bodyCsrf);
   if (!csrf.ok) {
     return NextResponse.json({ error: `CSRF Blocked: ${csrf.reason}` }, { status: 403 });
   }
@@ -54,12 +53,8 @@ export async function POST(req: NextRequest) {
 
   const db = await getDb();
   const nextFullname =
-    fullname.trim() !== ""
-      ? config.xss === "secure"
-        ? sanitizePlainText(fullname.trim())
-        : fullname.trim()
-      : session.fullname;
-  const nextEmail = config.xss === "secure" ? sanitizePlainText(email.trim()) : email.trim();
+    fullname.trim() !== "" ? sanitizePlainText(fullname.trim()) : session.fullname;
+  const nextEmail = sanitizePlainText(email.trim());
 
   db.run("UPDATE accounts SET fullname = ?, email = ? WHERE username = ?", [
     nextFullname,
@@ -73,7 +68,6 @@ export async function POST(req: NextRequest) {
       ok: true,
       message: "Cập nhật thông tin thành công",
       profile: { username: session.username, fullname: nextFullname, email: nextEmail },
-    }),
-    config
+    })
   );
 }

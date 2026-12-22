@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, getSecurityConfig, queryAll, queryOne, saveDb } from "@/lib/db";
+import { getDb, queryAll, queryOne, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
@@ -8,7 +8,6 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const config = await getSecurityConfig();
   const session = await getSession();
 
   if (!session) {
@@ -42,22 +41,28 @@ export async function GET(
 
   const isAdminOrStaff = session.roles.includes("ADMIN") || session.roles.includes("STAFF");
 
-  if (config.idor === "secure") {
-    // SECURE: Enforce object-level ownership check & disallow sequential numeric lookup for regular users
-    if (order.username !== session.username && !isAdminOrStaff) {
-      return NextResponse.json(
-        { error: "403 Forbidden: Bạn không có quyền xem đơn hàng của người khác" },
-        { status: 403 }
-      );
-    }
-    if (isNumeric && !isAdminOrStaff) {
-      return NextResponse.json(
-        { error: "403 Forbidden: Vui lòng truy cập bằng mã đơn hàng bảo mật (order_code)" },
-        { status: 403 }
-      );
-    }
+  // =========================================================================
+  // [5.4 - CODE ĐANG CÓ LỖ HỔNG IDOR (CHƯA VÁ — ĐỂ DEMO)]
+  // Chưa kiểm tra quyền sở hữu đơn hàng: bất kỳ user nào đăng nhập cũng xem được /api/orders/1, /2...
+  // Khi muốn VÁ LỖI: mở comment khối [CODE VÁ LỖI IDOR] ngay bên dưới!
+  // =========================================================================
+  void isAdminOrStaff;
+
+  /*
+  // [5.4 - CODE VÁ LỖI IDOR (KIỂM TRA CHỦ SỞ HỮU + BẮT BUỘC ORDER_CODE)]
+  if (order.username !== session.username && !isAdminOrStaff) {
+    return NextResponse.json(
+      { error: "403 Forbidden: Bạn không có quyền xem đơn hàng của người khác" },
+      { status: 403 }
+    );
   }
-  // In VULNERABLE mode: no ownership check! Any logged-in user can view /api/orders/1, /api/orders/2, etc.
+  if (isNumeric && !isAdminOrStaff) {
+    return NextResponse.json(
+      { error: "403 Forbidden: Vui lòng truy cập bằng mã đơn hàng bảo mật (order_code)" },
+      { status: 403 }
+    );
+  }
+  */
 
   const items = queryAll(
     db,
@@ -68,10 +73,7 @@ export async function GET(
     [order.id]
   );
 
-  return withSecurityHeaders(
-    NextResponse.json({ order, items, idorMode: config.idor }),
-    config
-  );
+  return withSecurityHeaders(NextResponse.json({ order, items }));
 }
 
 export async function POST(
@@ -79,13 +81,12 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Vui lòng đăng nhập" }, { status: 401 });
   }
 
-  const csrf = verifyCsrf(req, session, config);
+  const csrf = verifyCsrf(req, session);
   if (!csrf.ok) {
     return NextResponse.json({ error: csrf.reason }, { status: 403 });
   }
@@ -103,12 +104,16 @@ export async function POST(
   }
 
   const isAdminOrStaff = session.roles.includes("ADMIN") || session.roles.includes("STAFF");
-  if (config.idor === "secure" && order.username !== session.username && !isAdminOrStaff) {
+  // [5.4 - CODE ĐANG CÓ LỖ HỔNG IDOR KHI HỦY ĐƠN] Mở comment khối dưới để vá:
+  void isAdminOrStaff;
+  /*
+  if (order.username !== session.username && !isAdminOrStaff) {
     return NextResponse.json({ error: "403 Forbidden: Không có quyền hủy đơn của người khác" }, { status: 403 });
   }
+  */
 
   db.run("UPDATE orders SET status = 'CANCELLED' WHERE id = ?", [order.id]);
   await saveDb();
 
-  return withSecurityHeaders(NextResponse.json({ ok: true, status: "CANCELLED" }), config);
+  return withSecurityHeaders(NextResponse.json({ ok: true, status: "CANCELLED" }));
 }

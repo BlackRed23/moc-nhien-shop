@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, getSecurityConfig, queryOne, saveDb } from "@/lib/db";
+import { getDb, queryOne, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { sanitizePlainText, verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
@@ -8,14 +8,13 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Vui lòng đăng nhập để bình luận" }, { status: 401 });
   }
 
   const body = (await req.json()) as { rating?: number; comment?: string };
-  const csrf = verifyCsrf(req, session, config);
+  const csrf = verifyCsrf(req, session);
   if (!csrf.ok) {
     return NextResponse.json({ error: csrf.reason }, { status: 403 });
   }
@@ -31,10 +30,14 @@ export async function POST(
   }
 
   const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating ?? 5))));
-  // In VULNERABLE mode: store raw comment without sanitization
-  // In SECURE mode: sanitize HTML/script before storing + React escapes on render
-  const commentToStore =
-    config.xss === "secure" ? sanitizePlainText(body.comment.trim()) : body.comment.trim();
+  // =========================================================================
+  // [5.2 - CODE ĐANG CÓ LỖ HỔNG STORED XSS (CHƯA VÁ — ĐỂ DEMO)]
+  // Lưu trực tiếp nội dung thô từ người dùng mà không lọc ký tự HTML/JS:
+  // =========================================================================
+  const commentToStore = body.comment.trim();
+
+  // [5.2 - CODE VÁ LỖI STORED XSS] Comment dòng trên & bỏ comment dòng dưới:
+  // const commentToStore = sanitizePlainText(body.comment.trim());
 
   db.run(
     "INSERT INTO reviews (product_id, username, rating, comment) VALUES (?, ?, ?, ?)",
@@ -42,5 +45,5 @@ export async function POST(
   );
   await saveDb();
 
-  return withSecurityHeaders(NextResponse.json({ ok: true, mode: config.xss }, { status: 201 }), config);
+  return withSecurityHeaders(NextResponse.json({ ok: true }, { status: 201 }));
 }

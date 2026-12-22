@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { getDb, getSecurityConfig, queryOne, saveDb } from "@/lib/db";
+import { getDb, queryOne, saveDb } from "@/lib/db";
 import { attachSessionCookies, createSession } from "@/lib/auth";
 import { sanitizePlainText, withSecurityHeaders } from "@/lib/security";
 
 export async function POST(req: NextRequest) {
-  const config = await getSecurityConfig();
   const db = await getDb();
 
   try {
@@ -38,7 +37,7 @@ export async function POST(req: NextRequest) {
     }
 
     const passwordHash = bcrypt.hashSync(password, 10);
-    const safeFullname = config.xss === "secure" ? sanitizePlainText(fullname.trim()) : fullname.trim();
+    const safeFullname = sanitizePlainText(fullname.trim());
     const safeEmail = email.trim();
 
     db.run(
@@ -52,8 +51,8 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({
       user: { username: cleanUsername, fullname: safeFullname, email: safeEmail, roles: ["USER"] },
     });
-    attachSessionCookies(res, session.token, session.csrfToken, config);
-    return withSecurityHeaders(res, config);
+    attachSessionCookies(res, session.token, session.csrfToken);
+    return withSecurityHeaders(res);
   } catch {
     return NextResponse.json({ error: "Đăng ký thất bại" }, { status: 500 });
   }

@@ -1,12 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
-import { getDb, getSecurityConfig, queryAll, queryOne, saveDb } from "@/lib/db";
+import { getDb, queryAll, queryOne, saveDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { sanitizePlainText, verifyCsrf, withSecurityHeaders } from "@/lib/security";
 
 export async function GET() {
-  const config = await getSecurityConfig();
+  /*
+   * [5.5 - LỖ HỔNG PHÂN QUYỀN (BROKEN ACCESS CONTROL / RBAC)]
+   * - Lỗ hổng nếu thiết kế sai: Chỉ ẩn menu quản trị ở Frontend mà không kiểm tra vai trò ở Backend API.
+   *
+   * [GIẢI PHÁP VÁ LỖI]
+   * - Mọi API quản trị bắt buộc kiểm tra session.roles (ADMIN hoặc STAFF); trả về 403 Forbidden nếu là USER thường.
+   * - Các thao tác nhạy cảm (tạo/sửa/xóa tài khoản, đổi phân quyền) kiểm tra chặt riêng quyền ADMIN.
+   */
   const session = await getSession();
   if (!session || (!session.roles.includes("ADMIN") && !session.roles.includes("STAFF"))) {
     return NextResponse.json({ error: "Không có quyền truy cập" }, { status: 403 });
@@ -42,8 +49,7 @@ export async function GET() {
   const categories = queryAll(db, "SELECT * FROM categories ORDER BY id ASC");
 
   return withSecurityHeaders(
-    NextResponse.json({ accounts, orders, products, categories }),
-    config
+    NextResponse.json({ accounts, orders, products, categories })
   );
 }
 
@@ -57,13 +63,12 @@ function makeSlug(name: string) {
 }
 
 export async function POST(req: NextRequest) {
-  const config = await getSecurityConfig();
   const session = await getSession();
   if (!session || (!session.roles.includes("ADMIN") && !session.roles.includes("STAFF"))) {
     return NextResponse.json({ error: "Không có quyền" }, { status: 403 });
   }
 
-  const csrf = verifyCsrf(req, session, config);
+  const csrf = verifyCsrf(req, session);
   if (!csrf.ok) {
     return NextResponse.json({ error: csrf.reason }, { status: 403 });
   }
@@ -82,7 +87,7 @@ export async function POST(req: NextRequest) {
     }
     db.run("UPDATE orders SET status = ? WHERE id = ?", [status, Number(body.orderId)]);
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   // --- Roles / Permissions ---
@@ -95,7 +100,7 @@ export async function POST(req: NextRequest) {
     db.run("DELETE FROM authorities WHERE username = ?", [String(body.username)]);
     db.run("INSERT INTO authorities (username, role_id) VALUES (?, ?)", [String(body.username), roleId]);
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   if (action === "toggle_role" && body.username && body.roleId) {
@@ -116,7 +121,7 @@ export async function POST(req: NextRequest) {
       db.run("INSERT INTO authorities (username, role_id) VALUES (?, ?)", [username, roleId]);
     }
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   // --- Accounts CRUD ---
@@ -146,7 +151,7 @@ export async function POST(req: NextRequest) {
       }
     }
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }, { status: 201 }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }, { status: 201 }));
   }
 
   if (action === "update_account") {
@@ -180,7 +185,7 @@ export async function POST(req: NextRequest) {
       }
     }
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   if (action === "delete_account") {
@@ -193,7 +198,7 @@ export async function POST(req: NextRequest) {
     db.run("DELETE FROM sessions WHERE username = ?", [username]);
     db.run("DELETE FROM accounts WHERE username = ?", [username]);
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   // --- Categories CRUD ---
@@ -212,14 +217,14 @@ export async function POST(req: NextRequest) {
       db.run("UPDATE categories SET name = ?, slug = ? WHERE id = ?", [name, slug, id]);
     }
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   if (action === "delete_category") {
     const id = String(body.id ?? "").trim().toUpperCase();
     db.run("DELETE FROM categories WHERE id = ?", [id]);
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   // --- Products CRUD ---
@@ -255,7 +260,7 @@ export async function POST(req: NextRequest) {
       );
     }
     await saveDb();
-    return withSecurityHeaders(NextResponse.json({ ok: true }), config);
+    return withSecurityHeaders(NextResponse.json({ ok: true }));
   }
 
   return NextResponse.json({ error: "Yêu cầu không hợp lệ" }, { status: 400 });

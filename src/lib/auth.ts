@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import { getDb, queryAll, queryOne, saveDb, SecurityConfig } from "./db";
+import { getDb, queryAll, queryOne, saveDb } from "./db";
 
 export const SESSION_COOKIE = "botanica_session";
 export const CSRF_COOKIE = "botanica_csrf";
@@ -89,25 +89,41 @@ export async function getSession(): Promise<UserSession | null> {
 export function attachSessionCookies(
   res: NextResponse,
   token: string,
-  csrfToken: string,
-  config: SecurityConfig
+  csrfToken: string
 ) {
-  const isSecureXss = config.xss === "secure";
-  const isSecureCsrf = config.csrf === "secure";
-
+  // =========================================================================
+  // [5.2 XSS & 5.3 CSRF - CODE ĐANG CÓ LỖ HỔNG COOKIE (CHƯA VÁ — ĐỂ DEMO)]
+  // =========================================================================
   res.cookies.set(SESSION_COOKIE, token, {
     path: "/",
-    httpOnly: isSecureXss,
-    sameSite: isSecureCsrf ? "lax" : undefined,
+    httpOnly: false,
     maxAge: 7 * 24 * 60 * 60,
   });
 
   res.cookies.set(CSRF_COOKIE, csrfToken, {
     path: "/",
     httpOnly: false,
-    sameSite: isSecureCsrf ? "lax" : undefined,
     maxAge: 7 * 24 * 60 * 60,
   });
+
+  // =========================================================================
+  // [5.2 & 5.3 - CODE VÁ LỖI COOKIE] Comment 2 lệnh trên & mở comment khối dưới:
+  // =========================================================================
+  /*
+  res.cookies.set(SESSION_COOKIE, token, {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60,
+  });
+
+  res.cookies.set(CSRF_COOKIE, csrfToken, {
+    path: "/",
+    httpOnly: false,
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60,
+  });
+  */
 }
 
 export function clearSessionCookies(res: NextResponse) {
